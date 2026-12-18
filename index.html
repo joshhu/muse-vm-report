@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meta Muse VM 調查報告 — htch-runtime</title>
+<style>
+  :root{
+    --bg:#0b0e11; --panel:#11161c; --panel2:#0e1318; --line:#222b35; --line2:#2e3945;
+    --txt:#e7ebef; --muted:#8b97a6; --faint:#5d6a79;
+    --teal:#5eead4; --amber:#f5b544; --violet:#a78bfa; --rose:#fb7185; --sky:#7dd3fc; --green:#86efac;
+    --mono:"JetBrains Mono","SFMono-Regular",ui-monospace,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Noto Sans TC",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--sans);line-height:1.7;-webkit-font-smoothing:antialiased;
+       background-image:radial-gradient(1200px 500px at 80% -10%,rgba(94,234,212,.08),transparent 60%),radial-gradient(900px 400px at 0% 0%,rgba(167,139,250,.06),transparent 55%);}
+  .wrap{max-width:1060px;margin:0 auto;padding:0 24px 96px}
+  header.hero{padding:72px 0 36px;border-bottom:1px solid var(--line)}
+  .kicker{font-family:var(--mono);font-size:12px;letter-spacing:.18em;color:var(--teal);text-transform:uppercase}
+  h1{font-size:clamp(30px,4.6vw,48px);line-height:1.18;margin:14px 0 12px;font-weight:750;letter-spacing:-.01em}
+  h1 .thin{font-weight:350;color:var(--muted)}
+  .lede{color:var(--muted);font-size:17px;max-width:780px;margin:0}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+  .chip{font-family:var(--mono);font-size:12px;padding:4px 10px;border:1px solid var(--line2);border-radius:999px;color:var(--muted);background:rgba(255,255,255,.02)}
+  .chip b{color:var(--txt);font-weight:600}
+  nav.toc{display:flex;flex-wrap:wrap;gap:4px 18px;padding:16px 0;border-bottom:1px solid var(--line);font-size:13px;font-family:var(--mono);position:sticky;top:0;background:rgba(11,14,17,.86);backdrop-filter:blur(8px);z-index:5}
+  nav.toc a{color:var(--muted);text-decoration:none}
+  nav.toc a:hover{color:var(--teal)}
+  section{padding:48px 0 8px}
+  h2{font-size:24px;margin:0 0 6px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:baseline;gap:12px}
+  h2 .num{font-family:var(--mono);font-size:13px;color:var(--teal);font-weight:500}
+  h3{font-size:16px;margin:28px 0 8px;color:var(--txt);font-weight:650}
+  p{margin:8px 0;color:#cfd6de}
+  .sub{color:var(--muted);font-size:14px;margin:0 0 18px}
+  a{color:var(--sky)}
+  code,.mono{font-family:var(--mono);font-size:.9em}
+  code{background:rgba(255,255,255,.055);padding:1px 6px;border-radius:5px;color:#d7e2ec}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:20px 0 6px}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:16px 16px 14px}
+  .card .lbl{font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--faint);text-transform:uppercase}
+  .card .val{font-size:25px;font-weight:700;margin-top:4px;letter-spacing:-.01em}
+  .card .val small{font-size:13px;color:var(--muted);font-weight:500;margin-left:3px}
+  .card .note{font-size:12.5px;color:var(--muted);margin-top:2px}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin:12px 0 18px}
+  th{font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);text-align:left;font-weight:500;padding:8px 12px;border-bottom:1px solid var(--line2)}
+  td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top;color:#d2d9e1;overflow-wrap:anywhere}
+  tr:hover td{background:rgba(255,255,255,.018)}
+  td.k{color:var(--muted);white-space:nowrap;width:24%;font-family:var(--mono);font-size:12.5px}
+  .tbl-wrap{overflow-x:auto}
+  .tag{display:inline-block;font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid;white-space:nowrap}
+  .ok{color:var(--green);border-color:rgba(134,239,172,.35);background:rgba(134,239,172,.07)}
+  .infer{color:var(--amber);border-color:rgba(245,181,68,.35);background:rgba(245,181,68,.07)}
+  .bad{color:var(--rose);border-color:rgba(251,113,133,.35);background:rgba(251,113,133,.07)}
+  .info{color:var(--sky);border-color:rgba(125,211,252,.35);background:rgba(125,211,252,.07)}
+  .callout{border:1px solid var(--line2);border-left:3px solid var(--teal);background:rgba(94,234,212,.045);border-radius:10px;padding:14px 18px;margin:18px 0;font-size:14.5px;color:#d6dee6}
+  .callout.warn{border-left-color:var(--amber);background:rgba(245,181,68,.05)}
+  .callout b{color:#fff}
+  ul{padding-left:20px;margin:8px 0}
+  li{margin:5px 0;color:#cfd6de}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+  @media(max-width:760px){.grid2{grid-template-columns:1fr}}
+  .diagram{background:linear-gradient(180deg,#0e1318,#0b0e11);border:1px solid var(--line);border-radius:16px;padding:18px;margin:22px 0;overflow-x:auto}
+  .diagram svg{display:block;min-width:820px;width:100%;height:auto}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:12px;color:var(--muted);font-family:var(--mono)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+  .kv{display:grid;grid-template-columns:180px 1fr;gap:2px 16px;font-size:14px;margin:10px 0 18px}
+  .kv div:nth-child(odd){color:var(--muted);font-family:var(--mono);font-size:12.5px;padding-top:2px}
+  .kv div:nth-child(even){color:#d8dee5}
+  pre{font-family:var(--mono);font-size:12.5px;line-height:1.6;background:#0a0d11;border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-x:auto;color:#b9c6d3;margin:12px 0 18px}
+  details{border:1px solid var(--line);border-radius:12px;padding:0 16px;margin:10px 0;background:var(--panel2)}
+  details summary{cursor:pointer;padding:12px 0;font-weight:600;font-size:14px;color:#dbe3ea}
+  details[open]{padding-bottom:8px}
+  footer{margin-top:64px;padding-top:22px;border-top:1px solid var(--line);color:var(--faint);font-size:12.5px;font-family:var(--mono)}
+  .layer{border:1px solid var(--line2);border-radius:12px;padding:14px 18px;margin:10px 0;background:var(--panel2)}
+  .layer .t{font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--teal);text-transform:uppercase}
+  .layer .d{font-size:14px;color:#cfd6de;margin-top:2px}
+  .arrow{ text-align:center;color:var(--faint);font-family:var(--mono);font-size:12px;line-height:1;margin:-4px 0 }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">Infrastructure Field Report · 2026-12-18</div>
+  <h1>Meta Muse 的 VM 裡面<br><span class="thin">一台名為 </span><span class="mono" style="font-weight:600">htch-runtime</span> <span class="thin">的沙箱</span></h1>
+  <p class="lede">從 Herdr 左側的 SSH 分頁登入後，對這台機器所做的完整盤點：硬體、虛擬化層、雲端定位、執行環境、對外服務與安全模型。所有數值皆為實測，推論處會另外標示。</p>
+  <div class="chips">
+    <span class="chip">量測時間 <b>2026-12-18 13:46–13:55 · 14:10–14:25 · 12-19 01:10–01:45 CST</b></span>
+    <span class="chip">身分 <b>Meta Muse · Hatch runtime-cell</b></span>
+    <span class="chip">作業系統 <b>Ubuntu 24.04.5</b></span>
+    <span class="chip">外層 <b>Cloud Hypervisor / KVM</b></span>
+  </div>
+</header>
+
+<nav class="toc">
+  <a href="#summary">摘要</a>
+  <a href="#identity">身分</a>
+  <a href="#hw">硬體架構</a>
+  <a href="#virt">虛擬化與雲端</a>
+  <a href="#net">網路定位</a>
+  <a href="#runtime">執行環境</a>
+  <a href="#services">對外服務</a>
+  <a href="#security">安全模型</a>
+  <a href="#notes">觀察</a>
+  <a href="#control">深挖：控制平面</a>
+  <a href="#security2">深挖：安全內部</a>
+  <a href="#events">深挖：事件與版本</a>
+  <a href="#round3">深挖：第三輪</a>
+  <a href="#llm">深挖：用哪個 LLM</a>
+  <a href="#method">方法與限制</a>
+</nav>
+
+<!-- ============ SUMMARY ============ -->
+<section id="summary">
+  <h2><span class="num">01</span>摘要</h2>
+  <p class="sub">一句話：Meta Muse 助理背後的 agent 沙箱。外層是一台跑在 Cloud Hypervisor 上的微 VM，內層是一個 systemd-nspawn 容器（Hatch runtime cell），對外只靠 SSH 反向隧道進出。</p>
+
+  <div class="cards">
+    <div class="card"><div class="lbl">CPU</div><div class="val">4 <small>vCPU</small></div><div class="note">AMD EPYC 9D25 · AVX-512</div></div>
+    <div class="card"><div class="lbl">Memory</div><div class="val">8 <small>GiB</small></div><div class="note">+ 1 GiB swap · zswap</div></div>
+    <div class="card"><div class="lbl">Data volume</div><div class="val">150 <small>GB</small></div><div class="note">btrfs，已用 2.6 GB</div></div>
+    <div class="card"><div class="lbl">Rootfs image</div><div class="val">0.1.46</div><div class="note">hatch-image · Ubuntu 24.04.5</div></div>
+    <div class="card"><div class="lbl">Cloud</div><div class="val">Meta</div><div class="note">metaaivm.com · tier prod</div></div>
+    <div class="card"><div class="lbl">Ingress</div><div class="val">SSH</div><div class="note">autossh 隧道 → joshdev:2222</div></div>
+  </div>
+
+  <div class="callout">
+    <b>讀者只要記住三件事：</b>① 這不是使用者自己維運的 VPS，而是 <b>Meta 自家雲（Meta AI VM，網域 <span class="mono">.metaaivm.com</span>）</b> 上由 Muse 派生的沙箱；② 它的「硬體」其實是 KVM 虛擬化的 AMD EPYC 9D25 切出的 4 核 / 8 GB 微 VM，內層再套一個 systemd-nspawn 容器；③ 對外服務非常收斂——只有 <b>22/tcp 的 SSH</b>（靠反向隧道露出）與一條 <b>8081/tcp 轉發</b>，其他全靠 Unix socket 與受控的 HTTP 代理出口。
+  </div>
+</section>
+
+<!-- ============ IDENTITY ============ -->
+<section id="identity">
+  <h2><span class="num">02</span>基本身分</h2>
+  <p class="sub">這些是機器自己報出來、彼此可交叉驗證的識別資訊。</p>
+  <div class="tbl-wrap"><table>
+    <tr><th>項目</th><th>觀測值</th><th>來源</th></tr>
+    <tr><td class="k">hostname</td><td><code>htch-runtime</code>（/etc/hosts 同時映射到 127.0.1.1 與 ::1）</td><td><span class="tag ok">實測</span></td></tr>
+    <tr><td class="k">container UUID</td><td><code>f1be8dc0-d09e-49b8-9e8e-d0451b8800e3</code></td><td><span class="tag ok">/run/host/container-uuid</span></td></tr>
+    <tr><td class="k">container manager</td><td><code>systemd-nspawn</code></td><td><span class="tag ok">/run/host/container-manager</span></td></tr>
+    <tr><td class="k">machine-id</td><td><code>f1be8dc0d09e49b89e8ed0451b8800e3</code>（與 container UUID 同源）</td><td><span class="tag ok">/etc/machine-id</span></td></tr>
+    <tr><td class="k">映像</td><td><code>IMAGE_ID="hatch-image"</code> · <code>IMAGE_VERSION="0.1.46"</code></td><td><span class="tag ok">/etc/os-release</span></td></tr>
+    <tr><td class="k">OS</td><td>Ubuntu 24.04.5 LTS (Noble Numbat)，820 個 dpkg 套件</td><td><span class="tag ok">實測</span></td></tr>
+    <tr><td class="k">kernel</td><td><code>7.0.0-57-generic #1 SMP PREEMPT_DYNAMIC Thu Dec 10 21:12:44 UTC 2026 x86_64</code>，編譯者 <code>hatch@hatch</code></td><td><span class="tag ok">uname -a</span></td></tr>
+    <tr><td class="k">hatch 服務</td><td>首次開機：<code>0.1.0 (c9b51904541)</code> built 00:35:34Z → 13:55 重啟後：<code>0.1.0 (e4b119c1b40)</code> built 02:22:19Z</td><td><span class="tag ok">hatch --version</span></td></tr>
+    <tr><td class="k">Muse 環境</td><td><code>JARVIS_TIER="prod"</code> · <code>JARVIS_CD_CHANNEL="alpha"</code> · <code>JARVIS_FQDN=".metaaivm.com"</code></td><td><span class="tag ok">/etc/hatch/env</span></td></tr>
+    <tr><td class="k">使用者</td><td><code>joshhu</code> (uid 1000, gid 1000, /bin/bash)，家目錄 /home/joshhu</td><td><span class="tag ok">/etc/passwd</span></td></tr>
+    <tr><td class="k">時區 / 時間</td><td>Asia/Taipei（CST, UTC+8），2026-12-18 13:52</td><td><span class="tag ok">date</span></td></tr>
+    <tr><td class="k">開機</td><td>2026-12-18 12:53 CST，量測時 uptime 約 55 分鐘</td><td><span class="tag ok">last / uptime</span></td></tr>
+  </table></div>
+  <p><span class="tag infer">推論</span> 「JARVIS」是 Muse/Hatch 平台的內部代號；<code>.metaaivm.com</code> 是 Meta 提供給 AI 代理 VM 的網域。同一個 <code>/etc/hatch/env</code> 裡也出現 <code>JARVIS_INFERENCE_HOSTNAME</code> 與 Anthropic 反向代理的開關註解。</p>
+</section>
+
+<!-- ============ HARDWARE ============ -->
+<section id="hw">
+  <h2><span class="num">03</span>硬體架構</h2>
+  <p class="sub">從 <code>/proc/cpuinfo</code>、DMI、lsblk、PCI/device 樹所見。沒有 GPU、沒有音效裝置、沒有實體周邊。</p>
+
+  <div class="grid2">
+    <div>
+      <h3>處理器</h3>
+      <div class="kv">
+        <div>型號</div><div>AMD EPYC 9D25 126-Core Processor</div>
+        <div>配置</div><div>4 vCPU（CPU 0–3），1 socket × 4 cores × 1 thread</div>
+        <div>時脈</div><div>≈ 1.50 GHz（1,497.752 MHz）</div>
+        <div>虛擬化</div><div>Hypervisor vendor: KVM · Virtualization type: full（CPU flag <code>hypervisor</code>）</div>
+        <div>指令集</div><div>AVX-512（f/dq/bw/vl/vnni/bf16/vbmi…）、AES-NI、SHA-NI、VAES、BMI1/2、FMA、F16C</div>
+        <div>快取</div><div>L1d 96 KiB（2 instances）· L1i 64 KiB（2）· L2 2 MiB（2）· L3 32 MiB（1）</div>
+        <div>NUMA</div><div>1 node（CPU 0–3）</div>
+        <div>位址</div><div>46 bits physical / 57 bits virtual</div>
+      </div>
+    </div>
+    <div>
+      <h3>記憶體</h3>
+      <div class="kv">
+        <div>RAM</div><div>7.8 GiB（8,189,820 kB）</div>
+        <div>Swap</div><div>1.0 GiB — <code>/dev/loop0</code>（優先權 -1）</div>
+        <div>壓縮</div><div>zswap 啟用（量測時 zswapped ≈ 172 MB）</div>
+        <div>用量</div><div>used 7.4 GiB、available 391 MiB、swap used 253 MB（開機 55 分鐘後）</div>
+        <div>GPU</div><div>無（/dev/dri 不存在）</div>
+      </div>
+      <h3>韌體 / DMI</h3>
+      <div class="kv">
+        <div>sys_vendor</div><div>Cloud Hypervisor</div>
+        <div>product_name</div><div>cloud-hypervisor（bios_vendor: cloud-hypervisor）</div>
+        <div>PCI</div><div>8 個 virtio 裝置（vendor 0x1af4：block/net/console/rng/pmem/vsock…）＋ 1 個 Intel 0x8086:0x0d57</div>
+        <div>virtio 裝置 ID</div><div>0x1042 block ×3、0x1041 net、0x1044 rng、0x105b pmem、0x1053 vsock、0x1045 …</div>
+      </div>
+    </div>
+  </div>
+
+  <h3>儲存體</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>裝置</th><th>大小 / 類型</th><th>掛載 / 用途</th><th>說明</th></tr>
+    <tr><td class="k">/dev/vda</td><td>7.4 GB · disk · 唯讀</td><td>rootfs 基底（btrfs）</td><td>只讀的根映像，開機時以它當 overlay 的 lowerdir</td></tr>
+    <tr><td class="k">/dev/vdb</td><td>7.5 GB · disk · 可寫</td><td>overlay upper（<code>/run/hatch/overlay/upper</code>）</td><td>容器可寫層；根分割區 <code>overlay</code> 7.5 GB、已用 245 MB</td></tr>
+    <tr><td class="k">/dev/vdc → vdc1 → <code>/dev/mapper/rv</code></td><td>150 GB · disk → btrfs</td><td><code>/home/hatch</code>、<code>/run/hatch/resume</code></td><td>資料磁碟區，掛載參數 <code>compress-force=zstd:3,ssd,discard=async</code>；已用 2.6 GB（2%）</td></tr>
+    <tr><td class="k">/dev/pmem0 (p1/p3/p4/p5)</td><td>4.8 GB · 持久記憶體（erofs, DAX）</td><td>p1 4.7 GB 全滿：<code>/opt/muse/skills</code>、<code>/home/hatch/assets</code>、<code>/etc/hosts</code>、<code>/etc/resolv.conf</code>；p4 120 MB：<code>/opt/hatch-private/prompts</code></td><td>唯讀記憶體映射的「映像層」，放 skills、assets、prompts、靜態設定</td></tr>
+    <tr><td class="k">loop0</td><td>1 GB</td><td>swap</td><td>可壓縮的交換空間</td></tr>
+    <tr><td class="k">tmpfs</td><td>/tmp 512 MB · /dev/shm 800 MB · /run 1.6 GB · /var/tmp 2 GB</td><td>—</td><td>其中 /run/hatch/auth 等以 1.6 GB tmpfs 提供</td></tr>
+  </table></div>
+
+  <div class="callout">
+    <b>硬體小結：</b>整台 VM 的「實體」是資料中心裡一顆 126 核的 AMD EPYC 9D25（Zen 5 世代），平台切出 4 個 vCPU、8 GiB 記憶體給這個來賓。儲存採用「唯讀根映像 + 可寫 overlay + 大容量 btrfs 資料碟 + DAX 持久記憶體」四層設計，是其快速開機／可回復（resume）的關鍵。
+  </div>
+</section>
+
+<!-- ============ VIRT + CLOUD ============ -->
+<section id="virt">
+  <h2><span class="num">04</span>虛擬化層與雲端定位</h2>
+  <p class="sub">這是本次調查最有趣的部分：不是單層 VM，而是「微 VM 內再套容器」的兩層巢狀結構。</p>
+
+  <div class="diagram">
+    <svg viewBox="0 0 960 610" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono, ui-monospace, monospace">
+      <defs>
+        <marker id="a" markerWidth="9" markerHeight="9" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 z" fill="#5eead4"/></marker>
+        <marker id="b" markerWidth="9" markerHeight="9" refX="8" refY="3" orient="auto"><path d="M0,0 L8,3 L0,6 z" fill="#f5b544"/></marker>
+      </defs>
+
+      <!-- Cloud -->
+      <rect x="20" y="16" width="920" height="578" rx="16" fill="none" stroke="#2e3945"/>
+      <text x="40" y="44" fill="#5eead4" font-size="11" letter-spacing="2">META AI VM · metaaivm.com · JARVIS_TIER=prod · CD_CHANNEL=alpha</text>
+      <text x="40" y="62" fill="#5d6a79" font-size="11">Meta Muse 雲端沙箱平台（Hatch / Jarvis）</text>
+
+      <!-- Host node -->
+      <rect x="44" y="84" width="560" height="300" rx="12" fill="#0e1318" stroke="#2e3945"/>
+      <text x="62" y="108" fill="#8b97a6" font-size="11" letter-spacing="1.5">實體宿主 · DATACENTER HOST</text>
+      <text x="62" y="130" fill="#e7ebef" font-size="14" font-weight="600">AMD EPYC 9D25 (126-Core) · KVM</text>
+      <text x="62" y="150" fill="#8b97a6" font-size="11">其他租戶 / 其他 VM …</text>
+
+      <!-- microVM -->
+      <rect x="70" y="170" width="510" height="196" rx="12" fill="#11161c" stroke="#3a4756"/>
+      <text x="88" y="194" fill="#a78bfa" font-size="11" letter-spacing="1">微 VM · CLOUD HYPERVISOR (KVM) · Ubuntu 24.04.5 · kernel 7.0.0</text>
+      <text x="88" y="214" fill="#5d6a79" font-size="11">4 vCPU · 8 GiB RAM · 1 GiB swap · DMI: Cloud Hypervisor · vsock:2</text>
+      
+      <!-- nspawn container -->
+      <rect x="96" y="234" width="458" height="118" rx="12" fill="#0b0e11" stroke="#5eead4" stroke-opacity=".55"/>
+      <text x="114" y="258" fill="#5eead4" font-size="11" letter-spacing="1">systemd-nspawn「runtime cell」· htch-runtime · image 0.1.46</text>
+      <text x="114" y="279" fill="#cfd6de" font-size="11">PID 1 systemd · hatch-execd · hatch daemon · sshd:22 · journald</text>
+      <text x="114" y="297" fill="#cfd6de" font-size="11">/opt/hatch（bin 403 · connectors 358 · privsep sockets 589）</text>
+      <text x="114" y="315" fill="#cfd6de" font-size="11">/opt/muse（skills + assets）· /opt/hatch-private/prompts</text>
+      <text x="114" y="335" fill="#8b97a6" font-size="10.5">user joshhu (1000) · no_new_privs · seccomp · caps dropped</text>
+
+      <!-- mounts strip -->
+      <rect x="70" y="380" width="510" height="0" fill="none"/>
+
+      <!-- right column: storage -->
+      <rect x="628" y="84" width="288" height="126" rx="12" fill="#0e1318" stroke="#2e3945"/>
+      <text x="646" y="108" fill="#f5b544" font-size="11" letter-spacing="1.5">區塊裝置（virtio）</text>
+      <text x="646" y="130" fill="#cfd6de" font-size="11">vda  7.4G  ro  btrfs 根基底</text>
+      <text x="646" y="149" fill="#cfd6de" font-size="11">vdb  7.5G  rw  overlay upper</text>
+      <text x="646" y="168" fill="#cfd6de" font-size="11">vdc  150G btrfs → /home/hatch</text>
+      <text x="646" y="187" fill="#cfd6de" font-size="11">pmem0 4.8G erofs (DAX) 映像層</text>
+      <text x="646" y="203" fill="#8b97a6" font-size="10.5">loop0 1G swap · zswap</text>
+
+      <!-- right column: egress -->
+      <rect x="628" y="232" width="288" height="94" rx="12" fill="#0e1318" stroke="#2e3945"/>
+      <text x="646" y="256" fill="#7dd3fc" font-size="11" letter-spacing="1.5">對外出口（EGRESS）</text>
+      <text x="646" y="276" fill="#cfd6de" font-size="11">host0 198.19.0.2/30 → gw 198.19.0.1</text>
+      <text x="646" y="294" fill="#cfd6de" font-size="11">HTTP 代理 :3128 · TLS 檢查 CA</text>
+      <text x="646" y="312" fill="#cfd6de" font-size="11">公網 IP 87.81.235.81</text>
+
+      <!-- right column: ingress -->
+      <rect x="628" y="348" width="288" height="118" rx="12" fill="#0e1318" stroke="#2e3945"/>
+      <text x="646" y="372" fill="#fb7185" font-size="11" letter-spacing="1.5">唯一入口（INGRESS）</text>
+      <text x="646" y="392" fill="#cfd6de" font-size="11">sshd :22（0.0.0.0 / ::）</text>
+      <text x="646" y="410" fill="#cfd6de" font-size="11">autossh -R 2222 → joshdev</text>
+      <text x="646" y="428" fill="#cfd6de" font-size="11">-L 8081:36.231.73.198:8081</text>
+      <text x="646" y="446" fill="#8b97a6" font-size="10.5">ProxyCommand → 36.231.114.184:22</text>
+
+      <!-- lines -->
+      <path d="M600 300 C 615 300, 615 300, 628 300" stroke="#f5b544" stroke-width="1.4" fill="none" marker-end="url(#b)" opacity=".8"/>
+
+      <!-- bottom: gateway -->
+      <rect x="44" y="470" width="560" height="104" rx="12" fill="#0e1318" stroke="#2e3945"/>
+      <text x="62" y="494" fill="#8b97a6" font-size="11" letter-spacing="1.5">資料中心內網 · 198.19.0.0/30</text>
+      <text x="62" y="516" fill="#cfd6de" font-size="11">198.19.0.1  hatch-egress-proxy :3128 · DNS · 198.18.144.0/24 假 IP 交由代理</text>
+      <text x="62" y="536" fill="#cfd6de" font-size="11">198.18.144.209 vm-tunnel-target → 透過 ProxyCommand 回 joshdev（使用者的 PPPoE 主機）</text>
+      <text x="62" y="556" fill="#8b97a6" font-size="10.5">cmdline: console=ttyS0 root=/dev/vda ip=dhcp · ds=nocloud → 169.254.169.254</text>
+
+      <!-- public internet -->
+      <rect x="628" y="470" width="288" height="104" rx="12" fill="#0e1318" stroke="#2e3945"/>
+      <text x="646" y="494" fill="#5eead4" font-size="11" letter-spacing="1.5">公網</text>
+      <text x="646" y="516" fill="#cfd6de" font-size="11">egress 87.81.235.81</text>
+      <text x="646" y="534" fill="#cfd6de" font-size="11">AS394192 Fastly · New York</text>
+      <text x="646" y="552" fill="#8b97a6" font-size="10.5">使用者 Mac ↔ joshdev（PPPoE）↔ 隧道 ↔ VM</text>
+
+      <path d="M604 500 L 628 500" stroke="#5eead4" stroke-width="1.4" fill="none" marker-end="url(#a)" opacity=".8"/>
+    </svg>
+    <div class="legend">
+      <span><i style="background:#5eead4"></i>runtime cell / 入口</span>
+      <span><i style="background:#a78bfa"></i>Cloud Hypervisor 微 VM</span>
+      <span><i style="background:#f5b544"></i>儲存 / 出口</span>
+      <span><i style="background:#fb7185"></i>SSH 隧道</span>
+    </div>
+  </div>
+
+  <h3>兩層巢狀結構（實測依據）</h3>
+  <div class="layer"><div class="t">最外層 · 雲</div><div class="d">Meta 自家 AI VM 基礎設施：<code>JARVIS_FQDN=.metaaivm.com</code>、<code>JARVIS_TIER=prod</code>、<code>JARVIS_CD_CHANNEL=alpha</code>；環境代號 JARVIS / Hatch / Hatchling。</div></div>
+  <div class="arrow">▼</div>
+  <div class="layer"><div class="t">第二層 · 微 VM</div><div class="d">KVM 上的 <b>Cloud Hypervisor</b> 來賓（DMI <code>sys_vendor=Cloud Hypervisor</code>、<code>product_name=cloud-hypervisor</code>）；kernel <code>7.0.0-57-generic</code> 由 <code>hatch@hatch</code> 編譯；透過 virtio（block/net/console/rng/pmem/vsock）與 vsock 的 systemd notify socket 與宿主通訊；開機走 <code>ds=nocloud</code> cloud-init metadata 服務。</div></div>
+  <div class="arrow">▼</div>
+  <div class="layer"><div class="t">第三層 · 容器</div><div class="d"><b>systemd-nspawn</b> 的「runtime cell」容器：<code>systemd-detect-virt</code> 回報 <code>systemd-nspawn</code>、<code>/run/host/container-manager</code> 寫著 <code>systemd-nspawn</code>、<code>/run/host/container-uuid</code> 與 machine-id 相同。這裡才是使用者與 agent 執行的環境（<code>htch-runtime</code>）。</div></div>
+
+  <h3>為什麼判斷在 Meta 自家雲，而不是 AWS/GCP/Azure</h3>
+  <ul>
+    <li>硬體：AMD EPYC 9D25（126 核）＋ Cloud Hypervisor 的組合，以及自製 kernel（編譯者 hatch@hatch），不是三大公有雲的預設客體特徵。</li>
+    <li>命名：映像 <code>hatch-image</code>、平台 <code>hatch</code>/<code>JARVIS</code>、網域 <code>metaaivm.com</code>，都指向 Meta 的 Muse 產品線。</li>
+    <li>出口：公網 IP <code>87.81.235.81</code>，歸屬 <b>AS394192 Fastly</b>（New York），是 CDN/邊緣層的出口而非某雲的 EC2/GCE 位址。</li>
+    <li>旁證（Mac 端 Tailscale 狀態）：外層 VM 在 tailnet 的名稱為 <code>muse</code>（<code>muse.tail26c3a7.ts.net</code> / 100.109.111.2，Online，relay nyc）。</li>
+  </ul>
+  <p><span class="tag infer">推論</span> 更精確地說：使用者取得的是一台 Meta Muse 提供的 agent VM；「雲端服務」= Meta 自家的 Meta AI VM（Hatch runtime）平台，透過 Fastly 邊緣對外。</p>
+</section>
+
+<!-- ============ NETWORK ============ -->
+<section id="net">
+  <h2><span class="num">05</span>網路定位與流量路徑</h2>
+  <p class="sub">VM 內部看到的只有一張 veth 與一個閘道；所有上網都經過同一個代理。</p>
+  <div class="tbl-wrap"><table>
+    <tr><th>項目</th><th>值</th></tr>
+    <tr><td class="k">介面</td><td><code>host0@if3</code>（veth，MTU 1500，MAC 72:dc:7c:34:2f:fd）：IPv4 <code>198.19.0.2/30</code>、IPv6 <code>fd8b:4f84:7d32:99::2/64</code>、link-local fe80::/64；另有 lo</td></tr>
+    <tr><td class="k">路由</td><td>default via 198.19.0.1 dev host0；198.19.0.0/30 on-link</td></tr>
+    <tr><td class="k">閘道 / DNS</td><td><code>198.19.0.1</code>（hosts 檔亦名為 <code>hatch-egress-proxy</code>）；DNS 為 198.19.0.1 與 fd8b:4f84:7d32:99::1（edns0 trust-ad）</td></tr>
+    <tr><td class="k">DNS 行為</td><td>外部網域解析到 <code>198.18.144.0/24</code> 的假 IP（例：api.anthropic.com → 198.18.144.208、claude.ai → .210、www.meta.com → .211、ipinfo.io → .212）——典型的代理攔截式 DNS</td></tr>
+    <tr><td class="k">HTTP 代理</td><td><code>HTTP_PROXY/HTTPS_PROXY/ALL_PROXY = http://hatch-egress-proxy:3128</code>（=198.19.0.1:3128）；<code>NO_PROXY</code> 排除 localhost 與 198.19.0.1/2</td></tr>
+    <tr><td class="k">TLS 檢查</td><td>自簽 CA <code>CN=Hatch Sandbox Egress CA, O=Hatch</code>（效期 1975→4096）透過環境變數注入憑證鏈（CURL/NODE/REQUESTS/SSL_CERT_FILE、GIT_SSL_CAINFO、AWS_CA_BUNDLE、WGETRC）</td></tr>
+    <tr><td class="k">公網出口 IP</td><td><code>87.81.235.81</code> → ipinfo: New York City, US；org <code>AS394192 Fastly, Inc.</code></td></tr>
+    <tr><td class="k">cloud-init</td><td>cmdline <code>ds=nocloud;s=http://169.254.169.254/latest/</code>（NoCloud metadata 服務；生效於外層 VM 開機）</td></tr>
+    <tr><td class="k">IPv6</td><td>ULA fd8b:4f84:7d32:99::/64 對內，::1 閘道；curl 對外實際連線走 IPv6 gateway（remote_ip fd8b:4f84:7d32:99::1）</td></tr>
+  </table></div>
+</section>
+
+<!-- ============ RUNTIME ============ -->
+<section id="runtime">
+  <h2><span class="num">06</span>執行環境與服務元件</h2>
+  <p class="sub">容器內正在跑的東西，以及它為什麼能跑這麼多「連接器」。</p>
+
+  <h3>執行中的程序（快照）</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>PID</th><th>使用者</th><th>程式</th><th>角色</th></tr>
+    <tr><td>1</td><td>root</td><td><code>/usr/lib/systemd/systemd</code></td><td>容器 init</td></tr>
+    <tr><td>17</td><td>root</td><td><code>systemd-journald</code></td><td>日誌</td></tr>
+    <tr><td>706</td><td>root</td><td><code>/opt/hatch/bin/hatch daemon --runtime-cell-leader=2819</code></td><td>Hatch 平台主守護程式（RSS ≈ 370 MB，量測時 CPU 2.2%）</td></tr>
+    <tr><td>775</td><td>root</td><td><code>/opt/hatch/bin/hatch-execd --runtime-cell-leader=2819</code></td><td>執行代理（配合 systemd socket）</td></tr>
+    <tr><td>4491</td><td>root</td><td><code>/usr/sbin/sshd</code>（listener）</td><td>SSH 服務，0 of 10-100 startups</td></tr>
+    <tr><td>5535 / 7990</td><td>root</td><td><code>autossh -M 0 -N -R 2222:localhost:22 -L 8081:36.231.73.198:8081 vm-tunnel-target</code> → <code>ssh -N …</code> → <code>python3 /root/proxy_cmd.py 36.231.114.184 22</code></td><td>反向 SSH 隧道 + 本地埠轉發（13:17 起）</td></tr>
+    <tr><td>7992–8002</td><td>root / joshhu</td><td>sshd 子程序 + <code>-bash</code></td><td>使用者的互動工作階段（pts/1，來源 ::1）</td></tr>
+  </table></div>
+
+  <h3>systemd 單元（/etc/systemd/system）</h3>
+  <p>除了發行版預設（apt-daily、unattended-upgrades…），入駐的服務有：<code>hatch-execd.service</code> / <code>hatch-execd.socket</code>、<code>hatch-ca-trust.service/.path</code>、<code>hatch-git-guard.service</code>，以及 <code>home-assistant.service</code> 系列（prepare / ensure / security-upgrade）。<span class="tag infer">推論</span> home-assistant 系列屬於「智慧家庭」連接器的預熱或相容層。</p>
+
+  <h3>/opt 內的平台元件</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>路徑</th><th>內容</th><th>觀察</th></tr>
+    <tr><td class="k">/opt/hatch/bin</td><td>403 個執行檔</td><td>包括 <code>hatch</code>、<code>hatch-execd</code>、<code>authdc</code>、<code>browser-broker</code>、<code>browser-service</code>、與大量 <code>*-connector-cli</code>（每個約 100 MB）；多為 926 連結（hardlink）以節省空間</td></tr>
+    <tr><td class="k">/opt/hatch/connectors</td><td>359 個目錄（獨立 overlay 掛載）</td><td>Gmail、Google Calendar/Drive/Docs/Sheets、Slack、Notion、GitHub、Spotify、booking/expedia/agoda、銀行、健康、購物、旅遊… 數百個外部服務的連接器定義</td></tr>
+    <tr><td class="k">/opt/hatch/skills · /opt/muse/skills</td><td>148 / 59 個技能</td><td>/opt/hatch/skills 148 個（多數是連接器技能 symlink）；/opt/muse/skills 59 個實作 SKILL.md：muse-mail、muse_db、muse-feedback、shopping、travel-planning、health、documents、podcast、tts、video、image-search、self-awareness、device-data…</td></tr>
+    <tr><td class="k">/opt/hatch/workflow-skills</td><td>59 個工作流程技能（與 muse skills 同數）</td><td>advertising-campaigns、business-brief、flight-booking、hotel-booking、meal planning、… 等</td></tr>
+    <tr><td class="k">/opt/hatch/runtime-cell</td><td>啟動腳本與設定</td><td>pre-start / launch-daemon / post-start / stop、ensure-rootfs、control-daemon、guest.env、connector-scopes.conf、bin-scopes.conf…</td></tr>
+    <tr><td class="k">/opt/hatch-private/prompts</td><td>119.9 MB 分割區（pmem0p4）· 1,954 檔</td><td>hatch-engine、hatch-safety、hatch-sentinel、hatch-skills 的 agent 系統提示詞原始碼；manifest.txt 188 KB；系統提示詞分 personal-muse / group-muse 變體</td></tr>
+    <tr><td class="k">/opt/hatch-image/bin</td><td>客製工具</td><td><code>bun</code>、<code>codex</code>、<code>gws</code>、<code>chrome</code>、<code>hatch-manifest</code>、<code>hatch-prewarm</code>、<code>hatch-memory-reclaim</code>、<code>igd-cli</code> 等</td></tr>
+    <tr><td class="k">/opt/meta-chromium</td><td>Meta 客製 Chromium</td><td><code>Muse Browser 158.0.8127.123</code>——內建瀏覽器服務（browser-broker / browser-service）</td></tr>
+  </table></div>
+
+  <h3>/run/hatch 的 Unix socket 介面</h3>
+  <p>這個沙箱的「內部 API」幾乎都是 Unix domain socket：</p>
+  <ul>
+    <li><code>/run/hatch/auth/authd.sock</code> — 認證（JARVIS_AUTHD_SOCK）</li>
+    <li><code>/run/hatch/blob-proxy/blob.sock</code> — 二進位物件代理</li>
+    <li><code>/run/hatch/noded/{control,ephemeral,http-api}.sock</code> — 節點守護</li>
+    <li><code>/run/hatch/sandbox-api/api.sock</code> — 沙箱 API（<code>/run/hatch/sandbox</code>）</li>
+    <li><code>/run/hatch/telemetry/{telemetry,bugreport}.sock</code>、<code>/run/hatch/upload-store/store.sock</code>、<code>/run/hatch/resume</code>、<code>/run/hatch/auth</code></li>
+    <li><code>/run/hatch/privsep/*.sock</code> — <b>589 個</b>特權分離 worker socket（每個連接器一個，如 <code>gmail.sock</code>、<code>github.sock</code>、<code>web-search.sock</code>…）</li>
+    <li><code>/run/hatch/egress-tls/ca-bundle.pem</code> 與 <code>/run/hatch/cell-anchors/hatch-egress-ca.pem</code> — 出口 TLS 根憑證</li>
+    <li><code>/etc/hatch/env</code> 內另見 sentinel 的 egress 核准 socket、inference proxy socket、stefi proxy socket 等設定（部分路徑在 /run/hatch/sentinel、/run/hatch/proxy）</li>
+  </ul>
+
+  <h3>已安裝工具鏈</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>類別</th><th>可用項目</th></tr>
+    <tr><td class="k">語言</td><td>Node.js v24.22.1（/usr/bin/node）、Python 3.12.3、gcc/g++ 13、clang 23、bun（/opt/hatch-image/bin）</td></tr>
+    <tr><td class="k">開發</td><td>git、gh（GitHub CLI）、build-essential、cmake、gdb?、jq、tmux、curl、wget、ffmpeg、ImageMagick/GraphicsMagick</td></tr>
+    <tr><td class="k">桌面/瀏覽器</td><td>Meta Chromium「Muse Browser」、字型（Noto CJK/emoji 等）、GTK 程式庫</td></tr>
+    <tr><td class="k">缺席</td><td>docker、podman、claude、codex(在 /opt/hatch-image/bin)、pi、uv、go、rustc、vim</td></tr>
+  </table></div>
+</section>
+
+<!-- ============ SERVICES ============ -->
+<section id="services">
+  <h2><span class="num">07</span>對外服務清單</h2>
+  <p class="sub">「對外」定義為：從 VM 外部可以主動連進來的通道。全部只有以下幾項。</p>
+
+  <div class="tbl-wrap"><table>
+    <tr><th>服務</th><th>監聽 / 通道</th><th>對象</th><th>狀態 / 備註</th></tr>
+    <tr><td class="k">SSH</td><td>tcp <code>0.0.0.0:22</code>、<code>[::]:22</code>（sshd）</td><td>VM 網路內</td><td>實際只有隧道來源連得到；設定：UsePAM yes、KbdInteractiveAuthentication no、允許 publickey/password（伺服器廣告）、X11Forwarding yes、sftp 子系統</td></tr>
+    <tr><td class="k">SSH 反向隧道</td><td>autossh <code>-R 2222:localhost:22</code> → joshdev 的 <code>localhost:2222</code></td><td>透過 joshdev（使用者 PPPoE 主機，192.168.1.178 / 36.231.114.184）</td><td>由 root 的 autossh 維護；13:17 啟動。這是目前「Mac → ssh joshdev → ssh -p 2222 localhost → VM」的路徑</td></tr>
+    <tr><td class="k">埠轉發</td><td><code>-L 8081:36.231.73.198:8081</code> → VM 的 <code>127.0.0.1:8081</code>（由 ssh 綁定）</td><td>joshdev 外側的 8081 服務</td><td>讓 VM 內可透過 127.0.0.1:8081 存取使用者另一台主機的 Web 服務（一直保持連線）</td></tr>
+    <tr><td class="k">內部 Unix socket</td><td>見上一節（authd、sandbox-api、privsep × 589…）</td><td>容器內進程</td><td>不對外、不走 TCP</td></tr>
+  </table></div>
+
+  <div class="callout warn"><b>沒有</b> 80/443/8080 等 HTTP 服務、沒有資料庫、沒有 Docker API、沒有 Tailscale（容器內）。所有對外的主動連線（outbound）都只能經由 <code>http://hatch-egress-proxy:3128</code> 代理，且 TLS 由平台 CA 解密檢查。</div>
+
+  <h3>流量路徑（總覽）</h3>
+  <pre>使用者 Mac
+   │  ssh joshdev（192.168.1.178，PPPoE WAN 36.231.114.184）
+   ▼
+joshdev :2222  ◄──── autossh -R 2222 ◄──── htch-runtime sshd :22（容器內）
+   ▲
+   └─ Mac 端執行：ssh -p 2222 joshhu@localhost
+
+htch-runtime → host0 198.19.0.2 → gw 198.19.0.1 (hatch-egress-proxy:3128) → 87.81.235.81 (Fastly, New York) → 公網</pre>
+</section>
+
+<!-- ============ SECURITY ============ -->
+<section id="security">
+  <h2><span class="num">08</span>安全模型與隔離</h2>
+  <p class="sub">平台把 agent 視為「不可信任的工作負載」，用多層機制關住它。</p>
+  <div class="grid2">
+    <div>
+      <h3>行程層級（joshhu 的 shell）</h3>
+      <ul>
+        <li><b>NoNewPrivs=1</b>：<code>sudo</code> 無法使用（實測回報 "The no new privileges flag is set"）</li>
+        <li><b>Seccomp: 2</b>（5 個 filters）</li>
+        <li><b>Capabilities</b>：Prm/Eff 全空；Bounding set 保留但移除最危險的 4 個：<code>!cap_net_admin, !cap_net_raw, !cap_sys_ptrace, !cap_sys_boot</code></li>
+        <li>Landlock / Lockdown / Yama / AppArmor / BPF 等 LSM 由開機 cmdline 啟用</li>
+      </ul>
+    </div>
+    <div>
+      <h3>平台層級</h3>
+      <ul>
+        <li><b>唯讀根映像</b>（vda ro + overlay upper 於 vdb）：重開可回到映像狀態，另有 /run/hatch/resume 資料碟</li>
+        <li><b>DAX/erofs 唯讀映像</b>放 prompts、skills、hosts/resolv.conf（不可竄改）</li>
+        <li><b>出口代理 + TLS 檢查 CA</b>：所有對外流量可被觀察與核准（sentinel egress approval sockets）</li>
+        <li><b>privsep</b>：589 個連接器各自在獨立的特權分離 worker（socket）中執行，隔離權杖與網路存取</li>
+        <li><b>sandbox-api</b>：sandbox 設定與沙箱介面集中於 /run/hatch/sandbox-api</li>
+      </ul>
+    </div>
+  </div>
+  <h3>SSH 存取設定</h3>
+  <pre>/etc/ssh/sshd_config：
+  Include /etc/ssh/sshd_config.d/*.conf
+  KbdInteractiveAuthentication no
+  UsePAM yes          X11Forwarding yes      PrintMotd no
+  AcceptEnv LANG LC_*   Subsystem sftp /usr/lib/openssh/sftp-server
+
+/home/joshhu/.ssh/authorized_keys：
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA1nUlHFL1fybLPqn5Q3EUkNz2/aKZJvutdOGP3gNiKw joshhu@ubuntu-pppoe
+（使用者自行加入，讓 joshdev 透過隧道登入）</pre>
+  <p><span class="tag infer">推論</span> root 密碼登入在實務上被隧道遮蔽；而 joshhu 的權限受限（無 sudo）是預設設計，不是設定失誤。</p>
+</section>
+
+<!-- ============ NOTES ============ -->
+<section id="notes">
+  <h2><span class="num">09</span>值得注意的觀察</h2>
+  <ul>
+    <li><b>開機後 55 分鐘的資源壓力：</b>RAM 7.8 GiB 中已用 7.4 GiB、available 僅 391 MiB，swap 已用 253 MB、zswap 172 MB——但主要程序只有 hatch daemon（370 MB）等少數幾個；大量 tmpfs（/run 1.6G、/opt/hatch 兩處 overlay）與日誌/快取可能是主因。</li>
+    <li><b>時間與映像版本很新：</b>kernel 編譯日 2026-12-10、hatch 二進位 built 2026-12-18T00:35:34Z、映像 0.1.46，代表這台 VM 是事發當日（12/18 12:53）才開機的環境，屬 alpha 通道（<code>JARVIS_CD_CHANNEL=alpha</code>）但 tier 標記為 prod。</li>
+    <li><b>使用者加了三樣東西：</b>① joshhu 帳號與 authorized_keys（13:17–13:20）；② root 的 autossh 隧道（13:17）；③ 一串 root 腳本 <code>/tmp/finish.sh.bak</code>、<code>rebuild.sh.bak</code>、<code>rebuild-key.sh.bak</code>、<code>tunnel.log</code>、<code>pi_models.json</code>、<code>pi_props.json</code>、<code>pitest/</code>（13:25–13:28）。</li>
+    <li><b>平台非常龐大：</b>403 個執行檔、359 個連接器目錄、589 個 privsep socket、820 個 dpkg 套件、1,954 個系統提示詞檔——這不是一個「乾淨的 Ubuntu」，而是 Meta Muse 的完整 agent 作業系統映像。</li>
+    <li><b>Muse Browser：</b>/opt/meta-chromium 的 Chromium 自報 <code>Muse Browser 158.0.8127.123</code>；容器內另有 browser-broker / browser-service 執行檔與 liveness 鎖檔，表示瀏覽器是由平台統一代理，而非直接在使用者 session 裡跑。</li>
+    <li><b>環境變數裡有 Anthropic 反向代理開關：</b><code>JARVIS_ANTHROPIC_BASE_URL_REVPROXY_OVERRIDE=0</code>，註解說明若為 1 會把 api.anthropic.com 換成 Meta 內部反向代理並替換 API key 佔位符；目前為 0（走一般出口代理）。</li>
+  </ul>
+</section>
+
+
+<!-- ============ DEEP DIVE: CONTROL PLANE ============ -->
+<section id="control">
+  <h2><span class="num">10</span>深挖：平台控制平面</h2>
+  <p class="sub">第二輪調查讀了 <code>/opt/hatch/runtime-cell</code> 的 3,772 行啟動腳本與 <code>spawnd</code>、<code>hatch-*</code> 二進位說明，還原出「宿主側 spawnd → nspawn → 容器內 hatch daemon」的完整鏈路。</p>
+
+  <div class="tbl-wrap"><table>
+    <tr><th>元件</th><th>位置</th><th>角色（來自其說明與腳本註解）</th></tr>
+    <tr><td class="k">spawnd</td><td>外層 VM 宿主（24 MB binary）</td><td>「Jarvis runtime installer engine」：套用/修復 rootfs、<code>queue-runtime-cell-bootstrap</code>、<code>fsop</code>（openat2 無 symlink 跟隨的安全檔案操作）、發佈 daemon lifecycle 事件、rv-graft 等</td></tr>
+    <tr><td class="k">com.hatch.runtime-cell.service</td><td>宿主 systemd</td><td>啟動名為 <code>htch-runtime</code> 的 nspawn machine（<code>pre-start.sh</code> → <code>launch-daemon.sh</code> → <code>post-start.sh</code>）</td></tr>
+    <tr><td class="k">pre-start.sh / launch-daemon.sh</td><td>/opt/hatch/runtime-cell（460 + 329 行）</td><td>建立 veth <code>ve-htch-runtime</code>、掛載 overlay、以 <code>spawnd fsop stage-file</code> 驗證 Chromium policy 後再 bind、確認 <code>hatch-git-guard</code> 就位、在宿主 veth 掛 tc ingress classifier、等 <code>runtime-cell.ready</code> 才放行</td></tr>
+    <tr><td class="k">hatch daemon</td><td>容器內 root（RSS 約 370 MB）</td><td>平台主守護程式；HTTP/WebSocket API、工具與推論代理的協調者</td></tr>
+    <tr><td class="k">hatch-execd</td><td>容器內 root（15 MB）</td><td>socket-activated 執行代理，工具子行程的父程序（systemd 單元 <code>hatch-execd.service</code> + <code>execd.sock</code>，mode 0600）</td></tr>
+    <tr><td class="k">hatch-sentinel</td><td>宿主 + 容器</td><td>網路出口政策守衛：以 BPF cgroup hooks（<code>BPF_F_ALLOW_MULTI</code>）為底、tc ingress classifier 為備援；產生 egress 核准 / 封鎖事件；hosts 檔註解稱「hatch-sentinel managed-internal-network-policies」</td></tr>
+    <tr><td class="k">hatch-rescue</td><td>容器內</td><td>「Jarvis Rescue Daemon」輕量復原代理：監控元件、失敗重啟、WebSocket 健康診斷；另有 <code>hatch-rescuectl</code>、<code>hatch-rescue-systemctl</code></td></tr>
+    <tr><td class="k">hatch-healthd</td><td>容器內</td><td>輪詢 daemon 的 <code>/health</code>（<code>/run/hatch/daemon/metrics.sock</code>）與 vault 健康 socket，刷新快取</td></tr>
+    <tr><td class="k">hatch-vault</td><td>容器內</td><td>Secure Vault：密碼與憑證的獨立保管庫；提示詞寫明「憑證不會經過模型、不會出現在聊天」</td></tr>
+    <tr><td class="k">hatch-ws-client</td><td>容器內 CLI</td><td>「Minimal websocket client for Jarvis daemon RPCs」：chat-send / chat-history / fs / activity / noise；預設 URL <code>ws://198.19.0.1:18789/</code></td></tr>
+    <tr><td class="k">hatch-zeitgeist</td><td>容器內 CLI</td><td>「Meta 1P social search across Instagram, Threads, and Facebook」— 搜尋 Meta 自家社群內容</td></tr>
+    <tr><td class="k">其他 hatch-*</td><td>/opt/hatch/bin（403 支，3.5 GB）</td><td><code>hatch-chromium-sandbox</code>、<code>hatch-image-decoder</code>、<code>hatch-nested-reaper</code>、<code>hatch-slide-style</code>、<code>hatch-multicall</code>、<code>hatch-prewarm</code>、<code>hatch-dns-prewarm</code>、<code>hatch-memory-reclaim</code>、<code>hatch-browser-lease-helper</code>、<code>feature-request</code>、<code>hatch_gws_cli</code>（Google Workspace）、<code>hatch-connector-output</code>（把 gmail/outlook/plaid 等回應壓成有界 JSON）…</td></tr>
+    <tr><td class="k">ingress-rev-proxy</td><td>宿主側（容器內有同名 socket）</td><td>「Internet-facing ingress reverse proxy with <b>Noise_XX</b> encryption」：對公網的資料平面（:443 / :4431），使用 Meta 內部 PKI 的 Meta-RA 憑證，路由含 <code>v1/noise</code>、<code>spaces</code></td></tr>
+    <tr><td class="k">PostgreSQL 18</td><td>容器 / 共享（socket <code>/run/hatch/postgres/.s.PGSQL.5432</code>）</td><td>Muse 的關聯式資料；<code>postgres-initdb-cow</code> 讓 CVM 的資料檔走 CoW；<code>hatch-rescue</code> 會量測 hatch_health 快照</td></tr>
+  </table></div>
+
+  <h3>容器內部 IPC（第二次掃描 /proc/net/unix：427 個 socket）</h3>
+  <div class="tbl-wrap"><table>
+    <colgroup><col style="width:30%"><col style="width:9%"><col style="width:61%"></colgroup>
+    <tr><th>路徑</th><th>數量</th><th>推測用途</th></tr>
+    <tr><td class="k">/run/hatch/gk-proxy/gk.sock</td><td>173</td><td>gatekeeper-proxy 系列 socket（每種工具/連接器一組；/proc/net/unix 可見但不在容器 private mount namespace 的 /run/hatch 目錄列表）</td></tr>
+    <tr><td class="k">/run/hatch/privsep/*.sock</td><td>589</td><td>特權分離 worker：每個連接器一個，名稱如 <code>gmail.sock</code>、<code>slack.sock</code>、<code>zendesk-connector-cli.sock</code></td></tr>
+    <tr><td class="k">/run/hatch/postgres/.s.PGSQL.5432</td><td>7–8</td><td>PostgreSQL 連線端點</td></tr>
+    <tr><td class="k">/run/hatch/config-proxy/config.sock</td><td>5</td><td>設定代理（feature flags / 遠端設定）</td></tr>
+    <tr><td class="k">/run/hatch/auth/authd.sock</td><td>5</td><td>認證守護</td></tr>
+    <tr><td class="k">/run/hatch/{sandbox,sandbox-api}/api.sock、telemetry、noded、proxy、safety/security.sock、ingress-rev-proxy</td><td>各 1–4</td><td>沙箱、遙測、節點、推論代理（<code>JARVIS_INFERENCE_PROXY_SOCK</code>）、安全、入口反向代理</td></tr>
+  </table></div>
+
+  <h3>宿主 ↔ 容器隔離的細節</h3>
+  <ul>
+    <li><b>User namespace</b>：<code>/proc/self/uid_map</code> 顯示 <code>0 131072 65536</code> —— 容器內 root 對應宿主 uid <b>131072</b>，整個 64K uid/gid 窗口由 systemd-nspawn <code>PrivateUsers=</code> 重映射。腳本註解多處防範「guest root 在宿主 root 操作之間換 symlink」的 TOCTOU 攻擊（改用 <code>openat2(RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS)</code>、<code>spawnd fsop</code>）。</li>
+    <li><b>Rootfs</b>：宿主 <code>/var/lib/hatch-runtime/rootfs</code>（容器 overlay lowerdir 掛 <code>/sysroot</code>、upper 在 <code>/run/hatch/overlay/upper</code>），另有 <code>hatch-init</code>、<code>hatch-prewarm.service</code>（256 MiB 上限、vmtouch 預熱 postgres、hatch、systemd-nspawn closure）、<code>hatch-dns-prewarm</code>（宿主 unbound 127.0.0.1:5335）。</li>
+    <li><b>Verity</b>：<code>hatch-prewarm</code> 提到 <code>measured-rootfs (dm-verity)</code> 與 live-update-bundle 的信任根差異。</li>
+    <li><b>snapshot / resume</b>：<code>/run/hatch/resume</code>（150 GB btrfs 上的 subvol <code>/data</code>）與「RV」（root volume / resume volume）機制，加上 <code>hatch-memory-reclaim</code>（本次回報 off）。</li>
+    <li><b>對宿主暴露的 daemon WebSocket</b>：<code>hatch-ws-client</code> 預設連 <code>ws://198.19.0.1:18789/</code>（閘道位址）。但從容器掃描 198.19.0.1 只有 <b>53/tcp 與 3128/tcp</b> 開放，其他常見埠（22/80/443/4431/5335/8080/5432/6379/18789）皆 closed —— 閘道只放行 DNS 與代理，出口是 fail-closed。</li>
+  </ul>
+
+  <h3>Agent 的「大腦」提示詞與技能</h3>
+  <ul>
+    <li><b>1,954 個提示詞檔</b>（6.2 MB 內容 / 120 MB 唯讀分割區），依 crate 分目錄：<code>hatch-engine</code>（activity、agent、compaction、context-workers、cron、feed、ideas-pipeline、inference-proxy、media、phone-worker、server、spaces、tools）、<code>hatch-safety</code>、<code>hatch-sentinel</code>（出口分類器）、<code>hatch-skills</code>。</li>
+    <li><b>Agent 角色</b>：提示詞區分 <code>personal-muse-only</code> / <code>group-muse-only</code>，「Your browser: A real Chromium on your computer… Browser work runs as a browser task」，以及「Secure Vault」憑證隔離。</li>
+    <li><b>Sentinel 分類器</b>：一個獨立的小模型提示詞，判斷外送 HTTP 請求的 URL 或 header 是否夾帶使用者隱私/憑證/編碼外洩資料，回傳 <code>{"decision":"veto"}</code> 或 <code>no_finding</code>。</li>
+    <li><b>技能</b>：<code>/opt/muse/skills</code> 59 個（shopping、travel-planning、health、documents、muse_db、muse-early-access…）；<code>/opt/hatch/workflow-skills</code> 59 個；<code>/opt/hatch/skills</code> 148 個（連接器技能）。</li>
+    <li><b>介面語言</b>：<code>/opt/hatch-image/i18n</code> 有 54 個 locale（含 zh-TW、zh-CN、zh-HK）與 icons、three、remix-room 等前端素材。</li>
+    <li><b>AI 工具鏈</b>：<code>/opt/hatch-image/bin</code> 內建 <code>codex</code>（306 MB）、<code>bun</code>（107 MB）、<code>npm/npx</code>，另有 <code>gws</code>（Google Workspace 包裝）。</li>
+  </ul>
+</section>
+
+<!-- ============ DEEP DIVE: SECURITY INTERNALS ============ -->
+<section id="security2">
+  <h2><span class="num">11</span>深挖：安全機制的內部</h2>
+  <p class="sub">第二輪從腳本註解、/proc/self/uid_map、二進位說明與檔案權限看到的實作細節。</p>
+
+  <div class="grid2">
+    <div>
+      <h3>出口（egress）是分層守衛</h3>
+      <ul>
+        <li><b>底層閘門</b>：spawnd 擁有的 fail-closed「cell egress gate」，用 BPF cgroup hooks（<code>BPF_F_ALLOW_MULTI</code>，所有程式都必須允許才放行）——「即使 Sentinel 掛掉，link-local / RFC1918 / CGNAT 也到不了」。</li>
+        <li><b>Sentinel</b>：HTTPS 檢查代理 + 自簽 CA（<code>Hatch Sandbox Egress CA</code>，效期 1975–4096）；只有這一張 CA 能加入容器信任（<code>build-cell-trust-store.sh</code> 說明）。</li>
+        <li><b>Second layer</b>：宿主側 veth 上的 tc ingress classifier（防容器內 root 用 raw socket 或 nested netns 繞過）。</li>
+        <li><b>核准</b>：<code>/run/hatch/sentinel/daemon-egress-approvals.sock</code>、<code>egress-approvals-admin.sock</code>、<code>safety/security.sock</code>。</li>
+        <li><b>DNS 假 IP</b>：<code>198.18.144.0/24</code> 由代理攔截，實際連線走 IPv6 閘道（fd8b:…::1）。</li>
+      </ul>
+    </div>
+    <div>
+      <h3>git guard（<code>/usr/bin/git</code> 已被換掉）</h3>
+      <pre>/usr/bin/git → ../lib/git-core/hatch-git
+/usr/lib/git-core/git → hatch-git
+（真身：/usr/lib/git-core/git.real）</pre>
+      <p>bash 腳本 <code>hatch-git</code> 在 git 啟動前「消毒」repository：只保留白名單設定（core.*、remote.*.url、branch.*.merge…），把 <code>fsmonitor</code>、<code>filter</code>、<code>pager</code>、<code>include</code>、<code>hook.*</code> 等可能執行程式碼的鍵搬去隔離檔；hooks 目錄只留 <code>*.sample</code>；<code>core.hooksPath=/dev/null</code>；全域設定改讀 <code>/var/lib/hatch/git/config</code>（放在家目錄之外）。防止 agent 執行 untrusted 專案時被 repo 檔暗算。</p>
+    </div>
+  </div>
+
+  <h3>其他隔離措施（來自腳本）</h3>
+  <ul>
+    <li><b>Chromium policy staging</b>：WebGL allowlist 檔案以 <code>spawnd fsop stage-file</code> 從已驗證的 fd 複製到 root 專屬目錄，避免 symlink 掉包。</li>
+    <li><b>Bubblewrap</b>：<code>run-sandboxed</code> 以 bwrap 開一個「沒有網路、私有空 /tmp 與 home、只看得到指定輸入輸出檔」的盒子跑檔案解析器。</li>
+    <li><b>Chrome sandbox</b>：<code>hatch-chromium-sandbox</code>、<code>browser-broker</code>、<code>browser-service</code>、<code>hatch-browser-lease-helper</code> 負責受控的浏覽器工作。</li>
+    <li><b>root 補完</b>：使用者網域的 65536 個 uid 從宿主 131072 起算，所以容器內看似 nobody 的檔案其實各有宿主身份；<code>/etc/hatch/credentials</code> 是那個 nobody 擁有的不可讀目錄。</li>
+    <li><b>git 以外的使用者紅線</b>：joshhu 沒有 sudo、NoNewPrivs=1、seccomp2、無 CAP_NET_ADMIN/RAW/PTRACE/BOOT；容器內無 Docker socket、無 psql、無 claude/codex（codex 在 image bin 中但不在 PATH）。</li>
+  </ul>
+
+  <h3>使用者自行建立的通道（平台預設之外）</h3>
+  <ul>
+    <li>joshhu（uid 1000）+ <code>~/.ssh/authorized_keys</code>（來自 <code>joshhu@ubuntu-pppoe</code>）；<code>sshd</code> 允許 publickey/password 認證。</li>
+    <li>root 的 autossh：<code>-R 2222:localhost:22</code>（反向 SSH 回到 joshdev）＋ <code>-L 8081:36.231.73.198:8081</code>；ProxyCommand <code>/root/proxy_cmd.py 36.231.114.184 22</code>（透過 HTTPS CONNECT 隧道？—腳本在容器內，實測可連）。</li>
+    <li>於 13:55 重啟後仍存在（寫在 overlay vdb 上層），且有 <code>/tmp/tunnel-self-heal.lock</code>（14:17，root）——有一支自我修復機制維持隧道。</li>
+    <li>dpkg.log 顯示 13:55–13:56 安裝了 <code>autossh</code>、<code>sshpass</code>、<code>ncurses-term</code>，與第一輪看到的 <code>/tmp/finish.sh.bak</code>、<code>rebuild-key.sh.bak</code> 同屬使用者的接入方案。</li>
+  </ul>
+</section>
+
+<!-- ============ DEEP DIVE: EVENTS ============ -->
+<section id="events">
+  <h2><span class="num">12</span>深挖：事件與版本變化</h2>
+  <p class="sub">第二次調查途中（13:55 CST）VM 重啟了一次，因此可以看到平台的版本更新行為。</p>
+  <div class="tbl-wrap"><table>
+    <tr><th>時間（CST）</th><th>事件</th><th>證據</th></tr>
+    <tr><td class="k">12:53:33</td><td>VM 第一次開機</td><td><code>last</code> / <code>wtmp</code>（reboot 7.0.0-57-generic）</td></tr>
+    <tr><td class="k">13:17</td><td>autossh 隧道行程啟動（PID 5535）</td><td><code>ps</code> 的 START 欄；13:18–13:20 sshd 登入 <code>joshhu</code> 並建立家目錄</td></tr>
+    <tr><td class="k">13:25–13:28</td><td>root 在 /tmp 放設定腳本：<code>finish.sh.bak</code>、<code>rebuild.sh.bak</code>、<code>rebuild-key.sh.bak</code>、<code>tunnel.log</code>、<code>pi_models.json</code>、<code>pitest/</code></td><td><code>ls -la /tmp</code></td></tr>
+    <tr><td class="k">13:46–13:55</td><td><b>第一輪調查</b>（本報告 01–09 節資料）</td><td>本文</td></tr>
+    <tr><td class="k">13:55:08</td><td><b>VM 重啟</b>；SSH 連線被「closed by remote host」，隧道中斷後自動恢復</td><td><code>last</code>、<code>/run/hatch</code> 時間戳重設</td></tr>
+    <tr><td class="k">13:55–13:56</td><td>dpkg 安裝 autossh、sshpass、ncurses-term（寫入 overlay，重啟後仍在）</td><td><code>/var/log/dpkg.log</code>（05:55–05:56 UTC）</td></tr>
+    <tr><td class="k">重啟後</td><td><b>hatch 更新</b>：<code>0.1.0 (c9b51904541)</code> built 00:35:34Z → <code>0.1.0 (e4b119c1b40)</code> built 02:22:19Z；映像 <code>IMAGE_VERSION</code> 仍為 0.1.46、kernel 不變</td><td><code>hatch --version</code> 前後對照</td></tr>
+    <tr><td class="k">14:00–14:17</td><td>root 的 <code>/tmp/host_auth.log</code>、<code>host_pubkeys.raw</code>、<code>one_pubkey.pub</code>、<code>tunnel-self-heal.lock</code> 相繼出現；SSH 隧道恢復</td><td><code>ls -la /tmp</code></td></tr>
+    <tr><td class="k">14:16–14:25</td><td><b>第二輪調查</b>（第 10–12 節）</td><td>本文</td></tr>
+  </table></div>
+  <div class="callout warn">
+    <b>解讀：</b>13:55 的重啟把 <code>hatch</code> 二進位換成 1 小時 47 分後編的新版（02:22Z vs 00:35Z），kernel/映像版本沒動——符合平台以「live-update bundle」更新容器內元件的說法。重啟後記憶體用量仍高（7.4 GiB / 7.8 GiB，available 564 MB），與第一輪一致，非單次異常。
+  </div>
+</section>
+
+
+<!-- ============ DEEP DIVE: ROUND 3 ============ -->
+<section id="round3">
+  <h2><span class="num">13</span>深挖：第三輪 — 產品面與再一次重啟</h2>
+  <p class="sub">隔天（12/19 01:10 CST）再次登入時 VM 又重啟了一次，hatch 又換了新 build；同時從提示詞、技能、i18n 與前端素材，拼出 Meta Muse 這個產品的全貌。</p>
+
+  <h3>Muse 產品的功能面（來自 1,954 個提示詞與技能定義）</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>表面</th><th>提示詞 / 機制</th></tr>
+    <tr><td class="k">Main chat / Side chats</td><td>「Main chat 是使用者與 Muse 的主要 1:1 對話；Side chats 是一個主題的獨立 1:1 對話（各自標題、逐字稿、上下文）」；群組版則有 group 的 thread 與 Muse-to-Muse 對話</td></tr>
+    <tr><td class="k">Subagent 模型</td><td>「You are a subagent… ephemeral；任務以 <code>[Subagent Task]</code> 訊息送達；做完回報 parent agent；要留下的檔案放 <code>~/workspace</code>」；文件指向 <code>~/docs/muse.md</code> 與 <code>~/docs/</code></td></tr>
+    <tr><td class="k">記憶</td><td>工具 <code>muse.memory_search</code> / <code>muse.memory_get</code>；讀取使用者 1:1 對話與逐字稿；「memory 是唯讀的」、關係頁（relationship pages）、回報證據缺口</td></tr>
+    <tr><td class="k">Feed</td><td>「使用者看到 Muse 在背景依排程寫的短篇編輯貼文的 tab」，使用者可自訂 Feed prompt；<code>hatch-feed</code> 有 actions（picker、plan_trip）、pulse（local_city、holdout_2026h2…）、signals（connector_batch、note_label、profile_status）</td></tr>
+    <tr><td class="k">Spaces + 3D 圖示</td><td><code>hatch-spaces</code> 的 icon 提示詞要求「3D raytraced 物件、極簡高對比、平坦主題色背景、適合小尺寸」，並有 20 類 icon 目錄（shopping-commerce、travel-transport、money-finance、health-fitness、home-living、food-drink、events-celebrations、people-relationships、technology-digital、education-learning、sports、fashion-style、vehicles-machines、work-productivity、communication、entertainment-media、nature-weather、animals、ui-system、country-flags）＋ catalog.json</td></tr>
+    <tr><td class="k">Room Remix</td><td><code>/opt/hatch-image/remix-room</code> 技能：一張房間照片 → 可編輯 3D 房間（self-contained HTML/WebGL）+ 平面圖，Print 時呼叫 <code>media.generate_image</code> 依原照片與平面圖生成新照片；UI 有 3D/Photo/Top、家具托盤、Undo、Reset；版本 1.0.0-prototype.1</td></tr>
+    <tr><td class="k">瀏覽器任務</td><td>「你的瀏覽器 = 電腦上真正的 Chromium，可登入、填表、保留 cookie/tabs/session；Browser work runs as a browser task（委派子代理）；瀏覽器由平台 broker（browser-broker / browser-service / hatch-chromium-sandbox）驅動」</td></tr>
+    <tr><td class="k">Secure Vault</td><td>密碼與 API 憑證的獨立保管庫，透過 UI 卡片輸入，不經過模型與聊天</td></tr>
+    <tr><td class="k">hphone / 語音 / 媒體</td><td>crate 列表顯示 <code>hatch-phone-worker</code>（語音通話）、<code>hatch-media</code> / <code>hatch-media-runner</code>（生成圖/影音）、<code>hatch-cron</code>（排程）、<code>hatch-activity</code>（活動監控）、<code>hatch-compaction</code>（對話壓縮）、<code>hatch-context-workers</code>、<code>hatch-ideas-pipeline</code>、<code>hatch-inference</code> / <code>hatch-inference-proxy</code>、<code>hatch-tools</code>、<code>hatch-server</code>、<code>hatch-config</code></td></tr>
+    <tr><td class="k">安全 / Sentinel</td><td><code>hatch-safety</code>、<code>hatch-sentinel</code>（外送請求的資料外洩分類器）</td></tr>
+  </table></div>
+
+  <h3>技能與連接器的分類統計（實測）</h3>
+  <div class="grid2">
+    <div>
+      <p><b>/opt/muse/skills 共 59 個技能</b>（14 類）：</p>
+      <div class="tbl-wrap"><table>
+        <tr><th>類別</th><th>數量</th></tr>
+        <tr><td>Travel and local plans</td><td>9</td></tr>
+        <tr><td>Business</td><td>7</td></tr>
+        <tr><td>Work and knowledge / Communication / Shopping</td><td>各 6</td></tr>
+        <tr><td>Media</td><td>5</td></tr>
+        <tr><td>Finance</td><td>4</td></tr>
+        <tr><td>Learning and customization / Health and fitness</td><td>各 3</td></tr>
+        <tr><td>Personal planning / Creation / Home</td><td>各 2</td></tr>
+        <tr><td>Privacy / Writing</td><td>各 1</td></tr>
+      </table></div>
+    </div>
+    <div>
+      <p><b>/opt/hatch/connectors 共 358 個連接器</b>（manifest.yaml 的分類）：</p>
+      <div class="tbl-wrap"><table>
+        <tr><th>類別</th><th>數量</th></tr>
+        <tr><td>productivity</td><td>45</td></tr>
+        <tr><td>business</td><td>27</td></tr>
+        <tr><td>social</td><td>10</td></tr>
+        <tr><td>health</td><td>8</td></tr>
+        <tr><td>wallet</td><td>4</td></tr>
+        <tr><td>（未標 category）</td><td>264</td></tr>
+      </table></div>
+      <p class="sub" style="margin-top:6px">另有 54 個 i18n locale（含 zh-TW / zh-CN / zh-HK）、<code>en-US</code> 為來源語言；<code>/opt/hatch-image/icons</code> 有 front_view 與 outline 兩套圖示。</p>
+    </div>
+  </div>
+
+  <h3>第三次開機：12/19 01:10 CST</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>時間（CST）</th><th>事件</th><th>變化</th></tr>
+    <tr><td class="k">12/19 01:10:43</td><td>VM 第三次開機</td><td><code>last</code> / <code>wtmp</code> 顯示 reboot；<code>/run/hatch</code> 全部時間戳重設</td></tr>
+    <tr><td class="k">01:11</td><td>使用者的 tunnel self-heal 自動重建隧道</td><td>新的 autossh 指令變成 <code>-M 0 -N -R 2222:localhost:22 vm-tunnel-target</code>（<b>不再含 -L 8081 轉發</b>）</td></tr>
+    <tr><td class="k">重啟後</td><td><b>hatch 再次更新</b>：<code>0d4f02192c4</code> built <code>2026-12-18T11:55:31Z</code>（前一次是 <code>e4b119c1b40</code> built 02:22Z）</td><td>一天內三次 build：00:35Z → 02:22Z → 11:55Z；kernel/映像仍 7.0.0-57 / 0.1.46</td></tr>
+    <tr><td class="k">重啟後</td><td><code>JARVIS_INFERENCE_HOSTNAME</code> 由 <code>7a674fc9-…</code> 換成 <code>389bddce-1c82-49c2-b768-a3c62c937306</code></td><td><code>/etc/hatch/env</code></td></tr>
+    <tr><td class="k">重啟後</td><td><code>/run/hatch/auth/reload-hostname</code> 內容為 <code>648caa18-3161-42dd-922e-2238c714b9d3.metaaivm.com</code></td><td>每個 VM 各有一個 UUID 子網域（<code>*.metaaivm.com</code>）</td></tr>
+    <tr><td class="k">01:15</td><td>監聽埠只剩 sshd 22/tcp（0.0.0.0 與 ::）</td><td>沒有 8081、沒有其他 TCP；Unix socket 仍為內部 IPC</td></tr>
+    <tr><td class="k">01:15</td><td>記憶體 used 6.8 GB / available 1.16 GB</td><td>較前一天（available 391 MB）寬鬆，仍偏高</td></tr>
+  </table></div>
+
+  <h3>其他第三輪發現</h3>
+  <ul>
+    <li><b>sandbox API socket</b>（<code>/run/hatch/sandbox-api/api.sock</code>，mode 666）對任意路徑都回 <code>HTTP 403 {"ok":false,"error":{"code":"forbidden","message":"route not allowed on sandbox API"}}</code>——白名單路由、結構化錯誤。</li>
+    <li><b>os-intent 套件重播</b>：<code>hatch-preflight-opportunistic</code> 會把使用者用 apt 裝/移除的套件記在 <code>/var/lib/hatch/os-intent</code>，在 rootfs 重建後自動重播（先快取、再 apt update；有 dpkg frontend lock 避免競爭）。這解釋了為什麼使用者裝的 <code>autossh</code>/<code>sshpass</code> 在重開後仍然存在、且每次重開都會被重裝一次。</li>
+    <li><b>hatch 執行檔 890 MB</b>（<code>/opt/hatch/bin/hatch</code>），整個 /opt/hatch/bin 3.5 GB、403 支檔案；<code>runtime-cell.kdl</code> 是映像建置清單（apt 來源、套件、檔案、被退役的 Ubuntu 背景服務，如 motd-news、esm-cache 都改成 <code>RefuseManualStart=yes</code> 的 stub unit）。</li>
+    <li><b>Node.js 24 LTS</b> 由 NodeSource 套件固定版 <code>nodejs=24.22.1-1nodesource1</code>；apt 來源只剩 <code>ubuntu.sources</code>、<code>nodesource.sources</code>、<code>github-cli.sources</code>。</li>
+    <li><b>日常背景</b>：容器 systemd 啟用的計時器只有 Ubuntu 的 apt-daily 與外掛的 <code>home-assistant-ensure</code> / <code>home-assistant-security-upgrade</code>；<code>/etc/cron.d</code> 只有 <code>e2scrub_all</code>——沒有其他隱藏排程。</li>
+  </ul>
+</section>
+
+
+<!-- ============ DEEP DIVE: LLM ============ -->
+<section id="llm">
+  <h2><span class="num">14</span>深挖：Muse 用哪個 LLM？</h2>
+  <p class="sub">直接從 890 MB 的 <code>hatch</code> 執行檔、<code>/etc/hatch/env</code> 與 1,954 個提示詞裡挖出的模型名單與推論路徑。</p>
+
+  <div class="callout">
+    <b>一句話答案：</b>主力是 <b>Anthropic Claude 系列</b>（<code>claude-opus-5-5</code>、<code>claude-opus-5</code>、<code>claude-opus-4-8/4-7/4-6</code>、<code>claude-sonnet-4-6</code>、<code>claude-haiku-4-5</code>，另見 <code>claude-fable-5-2</code>、<code>claude-queso-eap</code>），並混用 <b>OpenAI GPT-5.x</b>（<code>gpt-5.6-sol</code>、<code>gpt-5.5</code>、<code>gpt-5.4</code>、<code>gpt-5.5-codex</code>）、<b>Gemma 4 小模型</b>（<code>gemma-4-e4b-hatch-monitor</code>、<code>gemma-4-e4b-cron-resolve</code>、<code>gemma-prompt-language-classifier</code>）、<b>Qwen3 reranker</b>、<code>kimi-k3</code>，以及一批 Meta 內部代號模型（avocado / avocrono / watermelon / hatch-6.2 / cedar / aspen / willow / maple / birch / kangaroo…）。這是一個多模型路由（routing）系統，不是單一模型。
+  </div>
+
+  <h3>hatch 執行檔內嵌的「weights」表（[weights."…"]）</h3>
+  <div class="tbl-wrap"><table>
+    <tr><th>家族</th><th>weights 名稱（節錄）</th><th>推測用途</th></tr>
+    <tr><td class="k">Anthropic Claude</td><td><code>claude-opus-5</code>、<code>claude-opus-4.8</code>、<code>claude-opus-4.7</code>、<code>claude-opus-4.6</code>、<code>claude-sonnet-4.6</code>、<code>claude-haiku-4.5</code></td><td>主要對話 / 推理模型（Opus 大、Sonnet 中、Haiku 小）</td></tr>
+    <tr><td class="k">Claude 代號 → 內部 weights</td><td><code>"claude-opus-5-5" = { weights = "cedar", magi_model = "ipnext/cedar" }</code>；<code>"claude-fable-5-2" = { weights = "aspen", magi_model = "ipnext/aspen" }</code></td><td>以 Meta 內部 weight 名（cedar、aspen）與 Magi 模型 ID（<code>ipnext/*</code>）包裝的 Claude 級模型</td></tr>
+    <tr><td class="k">OpenAI GPT</td><td><code>gpt-5.6-sol</code>、<code>gpt-5.6-sol-memory-flush</code>、<code>gpt-5.5</code>、<code>gpt-5.5-codex</code>、<code>gpt-5.4</code></td><td>替代 / 特定用途模型；<code>"muse-special" = { weights = "gpt-5.6-sol" }</code></td></tr>
+    <tr><td class="k">Gemma 4</td><td><code>gemma-4-e4b-hatch-monitor</code>、<code>gemma-4-e4b-cron-resolve</code>、<code>gemma-prompt-language-classifier</code>、<code>gemma-prompt-language</code></td><td>本地小模型：活動監控（monitor）、cron 解析、語言分類（e4b = 有效 4B 參數）</td></tr>
+    <tr><td class="k">其他</td><td><code>qwen3-reranker</code>（重排序）、<code>kimi-k3</code>、<code>hybrid-selector</code></td><td>檢索重排與路由選擇</td></tr>
+    <tr><td class="k">Meta 內部代號</td><td><code>avocado-9</code>、<code>avocrono-9b</code>（含 <code>-voice</code>、<code>-hitl</code>、<code>-fast-test</code>）、<code>avocado-5.13/5.14/5.17/5.16</code>、<code>watermelon-9</code>、<code>hatch-6.2</code>（<code>-avocado-5.16-harness</code>、<code>-vibe</code>）、<code>willow</code>、<code>cedar</code>、<code>aspen</code>、<code>maple</code>、<code>birch</code>、<code>kangaroo</code>、<code>safety-classifier</code>、<code>voice_arbitrator</code></td><td>Meta 自家模型與內部代號（avocado/avocrono 等）；<code>safety-classifier</code> 也是 <code>voice_arbitrator</code> 的權重</td></tr>
+  </table></div>
+
+  <h3>推論（inference）路徑</h3>
+  <ul>
+    <li><b>inference proxy socket</b>：<code>JARVIS_INFERENCE_PROXY_SOCK=/run/hatch/proxy/inference.sock</code>；另有 <code>JARVIS_STEFI_PROXY_SOCK</code>（stefi = ？平台內部模型服務，二進位內出現 168 次「stefi」與 <code>stefi-proxy</code>、<code>stefi_transport</code>、<code>stefi_metadata_sync</code>）。</li>
+    <li><b>inference hostname</b>：<code>JARVIS_INFERENCE_HOSTNAME</code> 是一個 UUID，且<b>每次開機都不同</b>：<code>7a674fc9-…</code>（12/18 13:47）→ <code>389bddce-…</code>（12/19 01:15）→ <code>62d36e59-42f6-4370-bbb6-16e05f4358a3</code>（12/19 01:30 重啟後）。</li>
+    <li><b>Anthropic 直連 / 反向代理開關</b>：<code>JARVIS_ANTHROPIC_BASE_URL_REVPROXY_OVERRIDE=0</code> 時走 <code>https://api.anthropic.com</code>（經平台 egress 代理，DNS 解析成假 IP <code>198.18.144.208</code>）；註解說若為 1 會切到 Meta 內部反向代理並把真正的 <code>ANTHROPIC_API_KEY</code> 換成佔位符。</li>
+    <li><b>路由與備援</b>：執行檔內有 <code>routing_rules</code>、<code>primary_model</code> / <code>alternate_model</code> / <code>fallback_model</code>、<code>default_model_purposes</code>、<code>model_id</code> / <code>model_name</code>；以及 embedding、reranker 相關欄位（<code>embedding_dim</code>、<code>reranker_model_id</code>）——每次請求可依用途（agent、monitor、compaction、safety、voice、media…）與可用性選不同模型。</li>
+    <li><b>引擎側</b>：<code>hatch-engine</code> 的 crate 包含 <code>hatch-inference</code> 與 <code>hatch-inference-proxy</code>；提示詞目錄下也有 <code>hatch-inference/src/voice/prompts/*</code>（語音選項、口音、性別、設計安全…）。</li>
+    <li><b>提示詞裡的旁證</b>：「GPT-6」只出現在標題寫作範例（<code>"GPT-6 …" slogan</code>）；「Claude Code-style script」用來形容 workflow 腳本格式；安全分類器範例提到「This is Claude, working for Sam…」。<b>不能</b>據此斷定主模型是 GPT-6。</li>
+  </ul>
+
+  <h3>觀察補充</h3>
+  <ul>
+    <li><b>VM 重啟很頻繁：</b>12/18 12:53 → 12/18 13:55 → 12/19 01:10 → 12/19 01:30（約 4 次）；每次重啟 hatch 可能更新、<code>JARVIS_INFERENCE_HOSTNAME</code> 必換、<code>/run/hatch</code> 重建、使用者的 tunnel self-heal 自動接回。</li>
+    <li><b>模型清單非常新且帶實驗性：</b>alpha 通道下可見 <code>claude-opus-5-5</code>、<code>claude-fable-5-2</code>、<code>claude-queso-eap</code>、<code>gpt-5.6-sol</code>、<code>kimi-k3</code> 等代號與 evals 版本（<code>claude-opus-4-8-evals</code>、<code>-5-evals</code>）——與 <code>JARVIS_CD_CHANNEL=alpha</code> 相符。</li>
+    <li><b>Magi</b>：二進位內出現 263 次「magi」（<code>magi_model</code>、<code>magi_native</code> 等），指向 Meta 內部的模型服務/推論層名稱。</li>
+  </ul>
+</section>
+
+<!-- ============ METHOD ============ -->
+<section id="method">
+  <h2><span class="num">15</span>方法與限制</h2>
+  <p class="sub">可重現性與不確定性的誠實交代。</p>
+  <ul>
+    <li><b>存取方式：</b>透過 Herdr 分頁（t59）內的 SSH 工作階段登入 <code>joshhu@htch-runtime</code>，以 base64 餵入腳本、把輸出貼回本機解析；未在 VM 內留下常駐程式。第一輪（13:46–13:55）主要指令：<code>lscpu</code>、<code>free</code>、<code>lsblk</code>、<code>df</code>、<code>ip</code>、<code>ss</code>、<code>ps</code>、<code>systemctl list-units</code>、<code>dpkg -l</code>、<code>curl ipinfo.io</code>、<code>openssl x509</code>、<code>getent</code>、<code>tailscale status</code>（在 Mac 端）。第二輪（14:10–14:25）閱讀 <code>/opt/hatch/runtime-cell/*.sh</code>、<code>/opt/hatch-image/bin/runtime-cell.kdl</code>、<code>/opt/hatch-private/prompts</code> 樣本、<code>hatch-* --help</code>、<code>/proc/net/unix</code>、<code>/proc/self/uid_map</code>、<code>/var/log/dpkg.log</code>，並對閘道 198.19.0.1 做 12 個埠的 TCP 探測。第三輪（12-19 01:10–01:20）閱讀更多提示詞（who_you_are、scoped_memory、environment_chats/feed、spaces icon、feed prompts）、<code>remix-room/SKILL.md</code>、技能/連接器分類統計、i18n 清單、icon 目錄，並以 <code>/run/hatch/sandbox-api/api.sock</code> 測 sandbox API 回應、<code>hatch --version</code> 與監聽埠快照。第四輪（12-19 01:31–01:45）以 <code>grep -a</code> 掃 <code>/opt/hatch/bin/hatch</code>（890 MB）取出內嵌模型與 weights 表、<code>JARVIS_INFERENCE_*</code> 設定，並在 01:30 重啟後再次確認 env 與 uptime。</li>
+    <li><b>時間戳：</b>第一輪 2026-12-18 13:46–13:55 CST，第二輪 14:10–14:25 CST，第三輪 12-19 01:10–01:20 CST，第四輪 01:31–01:45 CST（UTC+8）。12/18 13:55、12/19 01:10、12/19 01:30 的重啟使 hatch 版本（c9b5190 → e4b119c → 0d4f021）、uptime、env（含 JARVIS_INFERENCE_HOSTNAME）與監聽埠改變，文中皆已標明。</li>
+    <li><b>限制：</b>量測點在 <b>runtime cell 容器內</b>；外層宿主與控制平面（spawnd、sentinel、ingress-rev-proxy 等）是從容器內可見的腳本註解、<code>--help</code>、/run/host、/proc/cmdline 間接得知，未直接登入外層 VM。</li>
+    <li><b>推論標記：</b>凡標示 <span class="tag infer">推論</span> 的段落是由多項間接證據合成（命名、網域、硬體、出口 AS），非單一直接量測。</li>
+  </ul>
+  <details>
+    <summary>附錄：關鍵原始輸出（節錄）</summary>
+    <pre># lscpu（節錄）
+Architecture: x86_64     CPU(s): 4     Vendor ID: AuthenticAMD
+Model name: AMD EPYC 9D25 126-Core Processor
+Hypervisor vendor: KVM   Virtualization type: full
+L1d: 96 KiB (2 instances) · L1i: 64 KiB (2) · L2: 2 MiB (2) · L3: 32 MiB (1)
+
+# /sys/class/dmi/id
+sys_vendor: Cloud Hypervisor      product_name: cloud-hypervisor   bios_vendor: cloud-hypervisor
+
+# /proc/cmdline
+console=ttyS0 root=/dev/vda rootfstype=btrfs ip=dhcp ds=nocloud;s=http://169.254.169.254/latest/
+lsm=landlock,lockdown,yama,integrity,apparmor,bpf ro systemd.set_credential=vmm.notify_socket:vsock-stream:2:512 swiotlb=512
+
+# /proc/1/cgroup 與 /run/host
+0::/..            container-manager: systemd-nspawn
+container-uuid: f1be8dc0-d09e-49b8-9e8e-d0451b8800e3
+
+# ip -br addr / route
+host0@if3  UP  198.19.0.2/30  fd8b:4f84:7d32:99::2/64
+default via 198.19.0.1 dev host0
+
+# ss -tulpnH
+tcp LISTEN 0 0 127.0.0.1:8081 0.0.0.0:*
+tcp LISTEN 0 0 0.0.0.0:22 0.0.0.0:*
+tcp LISTEN 0 0 [::1]:8081 *:*
+tcp LISTEN 0 0 *:22 *:*
+
+# ps（節錄）
+root  706  /opt/hatch/bin/hatch daemon --runtime-cell-leader=2819
+root  775  /opt/hatch/bin/hatch-execd --runtime-cell-leader=2819
+root 4491  sshd: /usr/sbin/sshd [listener] 0 of 10-100 startups
+root 5535  /usr/lib/autossh/autossh -M 0 -N -R 2222:localhost:22 -L 8081:36.231.73.198:8081 vm-tunnel-target
+root 7990  /usr/bin/ssh -N -R 2222:localhost:22 -L 8081:36.231.73.198:8081 vm-tunnel-target
+root 7991  /usr/bin/python3 /root/proxy_cmd.py 36.231.114.184 22
+
+# /etc/hatch/env（節錄）
+JARVIS_TIER="prod"   JARVIS_CD_CHANNEL="alpha"   JARVIS_FQDN=".metaaivm.com"
+JARVIS_ANTHROPIC_BASE_URL_REVPROXY_OVERRIDE=0
+
+# curl https://ipinfo.io/json（經代理）
+ip: 87.81.235.81   city: New York City   org: AS394192 Fastly, Inc.
+
+# 開機 cmdline 之 cloud-init 與映像
+ds=nocloud;s=http://169.254.169.254/latest/
+IMAGE_ID="hatch-image"  IMAGE_VERSION="0.1.46"</pre>
+  </details>
+</section>
+
+<footer>
+  Meta Muse VM 調查報告 · htch-runtime · 量測於 2026-12-18 13:46–13:55、14:10–14:25 與 12-19 01:10–01:45 CST · 由 pi agent 透過 Herdr 分頁 SSH 收集 · 單檔 HTML，無外部依賴
+</footer>
+
+</div>
+</body>
+</html>
